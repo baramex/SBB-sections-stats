@@ -9,6 +9,12 @@ const TRACK_GAUGES = {
     OTHER: "M",
 }
 
+const TRAIN_DIRECTIONS = {
+    FORWARD: 1,
+    BACKWARD: 0,
+    BOTH: 2,
+}
+
 async function computeSectionsStats() {
     const linesStatsRaw = await fetch('./data/sections_stats.json').then(response => response.json());
     const geoData = await fetch('./data/sections_geo.json').then(response => response.json());
@@ -119,4 +125,4 @@ function getLengthForSection(section) {
     return section.km_agm_bis - section.km_agm_von;
 }
 
-export { computeSectionsStats, TRAIN_TYPES, TRACK_GAUGES };
+export { computeSectionsStats, TRAIN_TYPES, TRACK_GAUGES, TRAIN_DIRECTIONS };
