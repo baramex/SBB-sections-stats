@@ -33,7 +33,6 @@ async function computeSectionsStats() {
                 line_number: geo.linienr,
                 from_name: line[7],
                 to_name: line[9],
-                year: parseInt(line[12]),
                 length: parseFloat(line[15]) / parseInt(line[13]),
                 geo_points: geo.geo_shape.geometry.coordinates,
                 km_from: geo.km_agm_von,
@@ -48,7 +47,8 @@ async function computeSectionsStats() {
 
         const train_type = line[11] == "Personenverkehr" ? TRAIN_TYPES.PASSAGER : TRAIN_TYPES.FREIGHT;
         const forward = line[10] == "False" ? false : true;
-        const stat = sectionsStats[pid].stats.find(s => s.train_type == train_type && s.forward == forward);
+        const year = parseInt(line[12]);
+        const stat = sectionsStats[pid].stats.find(s => s.train_type == train_type && s.forward == forward && s.year == year);
         if (stat) {
             stat.number_of_trains += parseInt(line[13]);
             stat.quantity += parseFloat(line[14]);
@@ -59,7 +59,8 @@ async function computeSectionsStats() {
                 forward,
                 number_of_trains: parseInt(line[13]),
                 quantity: parseFloat(line[14]),
-                electricity_consumption: parseFloat(line[16])
+                electricity_consumption: parseFloat(line[16]),
+                year
             });
         }
     }
@@ -71,24 +72,25 @@ function getGeoForSection(bp1, bp2, geoData, length, inverted = false) {
     const secure_length = length * 1200;
 
     let geo = geoData.find(g => (g.bp_anfang == bp1 && g.bp_ende == bp2));
+
+    if (!geo && !inverted) {
+        if (!geoData.find(g => g.bp_anfang == bp1) || !geoData.find(g => g.bp_ende == bp2)) return null;
+    }
+
     if (!inverted && !geo) {
         geo = getGeoForSection(bp2, bp1, geoData, length, true);
     }
     if (geo) return geo;
 
-    console.log(`No direct geo data found for section ${bp1} - ${bp2}, searching for concatenated segments within ${secure_length}m`);
     function step(stage_start, end, stage, depth = 0) {
-        console.log(`Searching for geo data for section ${bp1} - ${end} at depth ${depth} with stage ${stage_start} - ${stage ? stage.bp_ende : 'null'}`);
-        const st = geoData.filter(g => g.bp_anfang == stage_start && getLengthForSection(g) + getLengthForSection(stage) <= secure_length);
-
+        const st = geoData.filter(g => (g.bp_anfang == stage_start || (g.bp_ende == stage_start && g.bp_anfang == end)) && getLengthForSection(g) + getLengthForSection(stage) <= secure_length);
         for (const s of st) {
-            concatSections(s, stage);
-            if (s.bp_ende == end) {
-                console.log(`Found geo data for section ${bp1} - ${end} by concatenating ${depth + 1} segments`);
-                return s;
+            const new_section = concatSections(s, stage);
+            if (s.bp_ende == end || s.bp_anfang == end) {
+                return new_section;
             }
             else if (depth < 50) {
-                const result = step(s.bp_ende, end, s, depth + 1);
+                const result = step(s.bp_ende == stage_start ? s.bp_anfang : s.bp_ende, end, new_section, depth + 1);
                 if (result) return result;
             }
         }
@@ -99,11 +101,17 @@ function getGeoForSection(bp1, bp2, geoData, length, inverted = false) {
 }
 
 function concatSections(section1, section2) {
-    if (!section2) return section1;
-    section1.geo_shape.geometry.coordinates = section2.geo_shape.geometry.coordinates.concat(section1.geo_shape.geometry.coordinates);
-    section1.km_agm_von = Math.min(section1.km_agm_von, section2.km_agm_von);
-    section1.km_agm_bis = Math.max(section1.km_agm_bis, section2.km_agm_bis);
-    return section1;
+    const s = { geo_shape: { geometry: { coordinates: [...section1.geo_shape.geometry.coordinates] } }, km_agm_von: section1.km_agm_von, km_agm_bis: section1.km_agm_bis, spurweite: section1.spurweite, linienr: section1.linienr };
+    if (!section2) return s;
+    s.geo_shape.geometry.coordinates = section2.geo_shape.geometry.coordinates.concat(section1.geo_shape.geometry.coordinates);
+    if (section1.linienr == section2.linienr) {
+        s.km_agm_von = Math.min(section1.km_agm_von, section2.km_agm_von);
+        s.km_agm_bis = Math.max(section1.km_agm_bis, section2.km_agm_bis);
+    }
+    else {
+        s.km_agm_bis += section2.km_agm_bis - section2.km_agm_von; // for algorithm
+    }
+    return s;
 }
 
 function getLengthForSection(section) {
