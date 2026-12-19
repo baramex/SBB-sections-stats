@@ -9,7 +9,8 @@ new TileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
 
 function renderSections(sectionsStats) {
     for (const section of Object.values(sectionsStats)) {
-        new Polyline(section.geo_points, { color: 'red', weight: 4 }).addTo(map);
+        if (!section.geo_points) continue;
+        new Polyline(section.geo_points, { color: 'red', weight: 4, opacity: 0.7 }).addTo(map);
     }
 }
 
