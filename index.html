@@ -4,17 +4,19 @@
 <head>
     <title>SBB Sections Stats</title>
 
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@2.0.0-beta.6/dist/leaflet.css"
-        integrity="sha256-WdbqLCPNz8wdI4pj0sgfro615mrVokisx2mybHOChVA=" crossorigin="anonymous">
-    <script type="importmap">
-		{"imports": {"leaflet": "https://cdn.jsdelivr.net/npm/leaflet@2.0.0-beta.6/dist/leaflet.js"}}
-	</script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
 
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <script src="./imports/leaflet.geometryutil.js"></script>
+    <script src="./imports/leaflet-arrowheads.js"></script>
+
     <script type="module" src="./data_compute.js"></script>
-    <script type="module" src="./map.js"></script>
     <style>
         .leaflet-container {
             cursor: pointer;
@@ -23,13 +25,59 @@
         .leaflet-container.leaflet-dragging {
             cursor: grabbing;
         }
+
+        .leaflet-interactive {
+            outline: none;
+        }
     </style>
 </head>
 
 <body>
     <div class="block h-screen grid grid-cols-2 grid-cols-[1fr_minmax(300px,30%)]">
-        <div id="map"></div>
-        <div class="border-l-2 border-gray-800">
+        <div class="relative">
+            <div class="w-full h-full" id="map"></div>
+            <div
+                class="absolute bottom-0 right-0 bg-white py-4 px-8 rounded-tl-lg border-l-2 border-t-2 border-gray-800 space-y-5 z-1000">
+                <fieldset>
+                    <legend class="text-sm/6 font-semibold text-gray-900">Section direction</legend>
+                    <div class="mt-1 space-y-6 sm:flex sm:items-center sm:space-y-0 sm:space-x-10">
+                        <div class="flex items-center">
+                            <input id="both" type="radio" name="section-direction" checked
+                                class="relative size-4 appearance-none rounded-full border border-gray-300 bg-white before:absolute before:inset-1 before:rounded-full before:bg-white not-checked:before:hidden checked:border-gray-800 checked:bg-gray-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-800 disabled:border-gray-300 disabled:bg-gray-100 disabled:before:bg-gray-400 forced-colors:appearance-auto forced-colors:before:hidden" />
+                            <label for="both" class="ml-3 block text-sm/6 font-medium text-gray-900">Both ways</label>
+                        </div>
+                        <div class="flex items-center">
+                            <input id="forward" type="radio" name="section-direction"
+                                class="relative size-4 appearance-none rounded-full border border-gray-300 bg-white before:absolute before:inset-1 before:rounded-full before:bg-white not-checked:before:hidden checked:border-gray-800 checked:bg-gray-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-800 disabled:border-gray-300 disabled:bg-gray-100 disabled:before:bg-gray-400 forced-colors:appearance-auto forced-colors:before:hidden" />
+                            <label for="forward" class="ml-3 block text-sm/6 font-medium text-gray-900">Forward</label>
+                        </div>
+                        <div class="flex items-center">
+                            <input id="backward" type="radio" name="section-direction"
+                                class="relative size-4 appearance-none rounded-full border border-gray-300 bg-white before:absolute before:inset-1 before:rounded-full before:bg-white not-checked:before:hidden checked:border-gray-800 checked:bg-gray-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-800 disabled:border-gray-300 disabled:bg-gray-100 disabled:before:bg-gray-400 forced-colors:appearance-auto forced-colors:before:hidden" />
+                            <label for="backward"
+                                class="ml-3 block text-sm/6 font-medium text-gray-900">Backward</label>
+                        </div>
+                    </div>
+                </fieldset>
+                <fieldset>
+                    <legend class="text-sm/6 font-semibold text-gray-900">Train type</legend>
+                    <div class="mt-1 space-y-6 sm:flex sm:items-center sm:space-y-0 sm:space-x-10">
+                        <div class="flex items-center">
+                            <input id="passager" type="radio" name="train-type" checked
+                                class="relative size-4 appearance-none rounded-full border border-gray-300 bg-white before:absolute before:inset-1 before:rounded-full before:bg-white not-checked:before:hidden checked:border-gray-800 checked:bg-gray-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-800 disabled:border-gray-300 disabled:bg-gray-100 disabled:before:bg-gray-400 forced-colors:appearance-auto forced-colors:before:hidden" />
+                            <label for="passager"
+                                class="ml-3 block text-sm/6 font-medium text-gray-900">Passager</label>
+                        </div>
+                        <div class="flex items-center">
+                            <input id="freight" type="radio" name="train-type"
+                                class="relative size-4 appearance-none rounded-full border border-gray-300 bg-white before:absolute before:inset-1 before:rounded-full before:bg-white not-checked:before:hidden checked:border-gray-800 checked:bg-gray-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-800 disabled:border-gray-300 disabled:bg-gray-100 disabled:before:bg-gray-400 forced-colors:appearance-auto forced-colors:before:hidden" />
+                            <label for="freight" class="ml-3 block text-sm/6 font-medium text-gray-900">Freight</label>
+                        </div>
+                    </div>
+                </fieldset>
+            </div>
+        </div>
+        <div class="border-l-2 border-gray-800 overflow-y-auto">
             <div class="bg-gray-800 text-white p-6">
                 <h1 class="text-xl font-bold mb-2">SBB Sections Stats</h1>
                 <p class="text-sm text-gray-300">Number of trains, electricity consumption, traveller count etc.</p>
@@ -39,6 +87,8 @@
             </div>
         </div>
     </div>
+
+    <script type="module" src="./map.js"></script>
 </body>
 
 </html>

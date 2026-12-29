@@ -1,8 +1,7 @@
-import { LeafletMap, TileLayer, Polyline } from 'leaflet';
 import { computeSectionsStats, TRAIN_DIRECTIONS, TRAIN_TYPES } from './data_compute.js';
 
-const map = new LeafletMap('map').setView([46.80111, 8.22667], 9);
-new TileLayer('https://tiles.stadiamaps.com/tiles/stamen_toner_lite/{z}/{x}/{y}.png', {
+const map = L.map('map').setView([46.80111, 8.22667], 9);
+L.tileLayer('https://tiles.stadiamaps.com/tiles/stamen_toner_lite/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '© Stadia Maps © Stamen Design © OpenStreetMap'
 }).addTo(map);
@@ -19,21 +18,56 @@ const downArrow = (color = "text-red-500") => `<svg viewBox="0 0 20 20" fill="cu
                 <path d="M10 3a.75.75 0 0 1 .75.75v10.638l3.96-4.158a.75.75 0 1 1 1.08 1.04l-5.25 5.5a.75.75 0 0 1-1.08 0l-5.25-5.5a.75.75 0 1 1 1.08-1.04l3.96 4.158V3.75A.75.75 0 0 1 10 3Z" clip-rule="evenodd" fill-rule="evenodd" />
             </svg>`;
 
-function renderSections(sectionsStats) {
+const directionCheckboxes = document.querySelectorAll("input[name=section-direction]");
+const trainTypeCheckboxes = document.querySelectorAll("input[name=train-type]");
+directionCheckboxes.forEach(c => c.addEventListener('change', function () {
+    switch (this.id) {
+        case "both": CURRENT_SELECTIONS.direction = TRAIN_DIRECTIONS.BOTH; break;
+        case "forward": CURRENT_SELECTIONS.direction = TRAIN_DIRECTIONS.FORWARD; break;
+        case "backward": CURRENT_SELECTIONS.direction = TRAIN_DIRECTIONS.BACKWARD; break;
+    }
+    renderSections();
+}));
+trainTypeCheckboxes.forEach(c => c.addEventListener('change', function () {
+    switch (this.id) {
+        case "passager": CURRENT_SELECTIONS.train_type = TRAIN_TYPES.PASSAGER; break;
+        case "freight": CURRENT_SELECTIONS.train_type = TRAIN_TYPES.FREIGHT; break;
+    }
+    renderSections();
+}));
+
+let sectionsStats;
+let oldSelection;
+let selectionLatLng;
+function renderSections() {
+    const currentSelection = oldSelection;
+    map.eachLayer(l => {
+        if (!l._map || l.getPane().classList.contains("leaflet-overlay-pane")) l.remove();
+    });
+
     const statsDiv = document.getElementById('stats');
 
     const nbTrains = Object.values(sectionsStats).map(s => s.stats && getLatestStat(s)?.number_of_trains).filter(a => a).sort((a, b) => a - b);
     const quantilInf = nbTrains[Math.round(nbTrains.length * 0.1)];
     const quantilSup = nbTrains[Math.round(nbTrains.length * 0.9)];
 
-    for (const section of Object.values(sectionsStats)) {
+    for (const [id, section] of Object.entries(sectionsStats)) {
         if (!section.geo_points) continue;
 
         const stat = getLatestStat(section);
 
         const weight = stat ? Math.max(Math.min((stat.number_of_trains - quantilInf) / (quantilSup - quantilInf), 1), 0) : 0;
         const style = { weight: weight * 3 + 1.5, color: colorGradient(weight) };
-        const ln = new Polyline(section.geo_points, style).addTo(map);
+        const ln = L.polyline(CURRENT_SELECTIONS.direction == TRAIN_DIRECTIONS.BACKWARD ? section.geo_points.toReversed() : section.geo_points, style);
+
+        if (CURRENT_SELECTIONS.direction != TRAIN_DIRECTIONS.BOTH) {
+            ln.arrowheads({
+                frequency: 1,
+                size: '10px',
+                yawn: 60,
+            });
+        }
+        ln.addTo(map);
 
         ln.bindPopup(`
             <b>${section.line_name}</b><br>
@@ -41,20 +75,28 @@ function renderSections(sectionsStats) {
             Length: ${section.length.toFixed(2)} km<br>
             `,);
         ln.bindTooltip(`${section.line_name}: ${section.from_name} - ${section.to_name}`, { sticky: true });
-        ln.on("pointerover", function (e) {
-            this.setStyle({ color: 'orange', weight: 6 });
+        ln.on("mouseover", function (e) {
+            ln.setStyle({ color: 'orange', weight: 6 });
         });
-        ln.on("pointerout", function (e) {
-            if (!ln.isPopupOpen()) this.setStyle(style);
+        ln.on("mouseout", function (e) {
+            if (!ln.isPopupOpen()) ln.setStyle(style);
         });
 
-        ln.on("click", function (e) {
+        ln.on("popupopen", function (e) {
             showStats(statsDiv, section);
+            oldSelection = id;
+            selectionLatLng = e.popup.getLatLng();
         });
         ln.on("popupclose", function (e) {
             hideStats(statsDiv);
-            this.setStyle(style);
+            ln.setStyle(style);
+            oldSelection = null;
         });
+
+        if (id == currentSelection) {
+            ln.openPopup(selectionLatLng);
+            ln.setStyle({ color: 'orange', weight: 6 });
+        }
     }
 }
 
@@ -93,32 +135,33 @@ function getLatestStat(section) {
 }
 
 function showStats(statsDiv, section) {
+    // TODO: freight: change quantity name
     const statsPerYear = getCurrentStat(section);
 
     if (Object.keys(statsPerYear).length < 2) return statsDiv.innerHTML = `<p class="text-gray-700 p-4">Not enough data.</p>`;
 
     const latestYear = Object.keys(statsPerYear).sort()[Object.keys(statsPerYear).length - 1];
     const preLatestYear = Object.keys(statsPerYear).sort()[Object.keys(statsPerYear).length - 2];
-    const lastData = statsPerYear[latestYear];
-    const preLastData = statsPerYear[preLatestYear];
+    const latestData = statsPerYear[latestYear];
+    const preLatestData = statsPerYear[preLatestYear];
 
     const evolutions = {
-        number_of_trains: (lastData.number_of_trains - preLastData.number_of_trains) / Math.abs(preLastData.number_of_trains),
-        quantity: (lastData.quantity - preLastData.quantity) / Math.abs(preLastData.quantity),
-        electricity_consumption: (computeElectricityConsumption(section, lastData) - computeElectricityConsumption(section, preLastData)) / Math.abs(computeElectricityConsumption(section, preLastData))
+        number_of_trains: (latestData.number_of_trains - preLatestData.number_of_trains) / Math.abs(preLatestData.number_of_trains),
+        quantity: (latestData.quantity - preLatestData.quantity) / Math.abs(preLatestData.quantity),
+        electricity_consumption: (computeElectricityConsumption(section, latestData) - computeElectricityConsumption(section, preLatestData)) / Math.abs(computeElectricityConsumption(section, preLatestData))
     }
 
     const currentDataRender = `<div>
         <h2 class="text-lg font-medium">${section.line_name}</h2>
         <p class="mb-3 text-gray-700">${section.from_name} - ${section.to_name}</p>
         <p>Latest data (${latestYear})</p>
-        <dl class="mt-5 grid grid-cols-1 divide-gray-200 overflow-hidden rounded-lg bg-white shadow-sm md:grid-cols-2 md:divide-y md:divide-x">
+        <dl class="mt-3 mb-5 grid grid-cols-1 divide-gray-200 overflow-hidden rounded-lg bg-white shadow-sm md:grid-cols-2 md:divide-y md:divide-x">
             <div class="px-4 py-5 sm:p-6">
                 <dt class="text-base font-normal text-gray-900">Daily trains</dt>
                 <dd class="mt-1 flex items-baseline justify-between md:block lg:flex">
                     <div class="flex items-baseline text-2xl font-semibold text-red-600">
-                    ${Math.round(lastData.number_of_trains / daysInYear(latestYear))}
-                    <span class="ml-2 text-sm font-medium text-gray-500">from ${Math.round(preLastData.number_of_trains / daysInYear(preLatestYear))}</span>
+                    ${Math.round(latestData.number_of_trains / daysInYear(latestYear))}
+                    <span class="ml-2 text-sm font-medium text-gray-500">from ${Math.round(preLatestData.number_of_trains / daysInYear(preLatestYear))}</span>
                     </div>
 
                     <div class="inline-flex items-baseline rounded-full ${evolutions.number_of_trains > 0 ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"} px-2.5 py-0.5 text-sm font-medium md:mt-2 lg:mt-0">
@@ -132,8 +175,8 @@ function showStats(statsDiv, section) {
                 <dt class="text-base font-normal text-gray-900">Daily passagers</dt>
                 <dd class="mt-1 flex items-baseline justify-between md:block lg:flex">
                     <div class="flex items-baseline text-2xl font-semibold text-red-600">
-                    ${formatDailyPassagers(lastData)}
-                    <span class="ml-2 text-sm font-medium text-gray-500">from ${formatDailyPassagers(preLastData)}</span>
+                    ${formatDailyPassagers(latestData.quantity / daysInYear(latestYear))}
+                    <span class="ml-2 text-sm font-medium text-gray-500">from ${formatDailyPassagers(preLatestData.quantity / daysInYear(preLatestYear))}</span>
                     </div>
 
                     <div class="inline-flex items-baseline rounded-full ${evolutions.quantity > 0 ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"} px-2.5 py-0.5 text-sm font-medium md:mt-2 lg:mt-0">
@@ -147,8 +190,8 @@ function showStats(statsDiv, section) {
                 <dt class="text-base font-normal text-gray-900">Electricity consumption (per train per km)</dt>
                 <dd class="mt-1 flex items-baseline justify-between md:block lg:flex">
                     <div class="flex items-baseline text-2xl font-semibold text-red-600">
-                    ${computeElectricityConsumption(section, lastData).toFixed(1)} kWh
-                    <span class="ml-2 text-sm font-medium text-gray-500">from ${computeElectricityConsumption(section, preLastData).toFixed(1)}</span>
+                    ${computeElectricityConsumption(section, latestData).toFixed(1)} kWh
+                    <span class="ml-2 text-sm font-medium text-gray-500">from ${computeElectricityConsumption(section, preLatestData).toFixed(1)}</span>
                     </div>
 
                     <div class="inline-flex items-baseline rounded-full ${evolutions.electricity_consumption <= 0 ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"} px-2.5 py-0.5 text-sm font-medium md:mt-2 lg:mt-0">
@@ -159,9 +202,103 @@ function showStats(statsDiv, section) {
                 </dd>
             </div>
         </dl>
+
+        <canvas id="trainChart"></canvas>
+        <canvas class="mt-3" id="electricityChart"></canvas>
     </div>`;
 
     statsDiv.innerHTML = currentDataRender;
+
+    new Chart(document.getElementById('trainChart'), {
+        type: 'line',
+        data: {
+            labels: Object.values(statsPerYear).map(a => a.year),
+            datasets: [
+                {
+                    label: "Daily trains",
+                    data: Object.values(statsPerYear).map(a => (a.number_of_trains / daysInYear(a.year)).toFixed(1)),
+                    borderColor: "#36A2EB",
+                    backgroundColor: "#9BD0F5",
+                    yAxisID: 'y',
+                },
+                {
+                    label: "Daily passagers",
+                    data: Object.values(statsPerYear).map(a => Math.round(a.quantity / daysInYear(a.year))),
+                    borderColor: "#FF6384",
+                    backgroundColor: "#FFB1C1",
+                    yAxisID: 'y1',
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            interaction: {
+                mode: 'index',
+                intersect: false,
+            },
+            stacked: false,
+            plugins: {
+                title: {
+                    display: true,
+                    text: 'Train and passagers evolution'
+                }
+            },
+            scales: {
+                y: {
+                    type: 'linear',
+                    display: true,
+                    position: 'left',
+                },
+                y1: {
+                    type: 'linear',
+                    display: true,
+                    position: 'right',
+                    ticks: {
+                        callback: formatDailyPassagers
+                    },
+                    grid: {
+                        drawOnChartArea: false,
+                    },
+                },
+            }
+        },
+    });
+
+    new Chart(document.getElementById('electricityChart'), {
+        type: 'line',
+        data: {
+            labels: Object.values(statsPerYear).map(a => a.year),
+            datasets: [
+                {
+                    label: "Electricity consumption / train / km",
+                    data: Object.values(statsPerYear).map(a => computeElectricityConsumption(section, a).toFixed(2)),
+                    borderColor: "#36eb54",
+                    backgroundColor: "#9bf5a7"
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            interaction: {
+                mode: 'index',
+                intersect: false,
+            },
+            stacked: false,
+            plugins: {
+                title: {
+                    display: true,
+                    text: 'Electricity consumption evolution'
+                }
+            },
+            scales: {
+                y: {
+                    ticks: {
+                        callback: v => v + " kWh"
+                    },
+                }
+            }
+        },
+    });
 }
 
 function hideStats(statsDiv) {
@@ -172,8 +309,7 @@ function computeElectricityConsumption(section, stat) {
     return stat.electricity_consumption / section.length / stat.number_of_trains;
 }
 
-function formatDailyPassagers(stat) {
-    const daily = stat.quantity / daysInYear(stat.year);
+function formatDailyPassagers(daily) {
     const oom = daily > 100000 ? 3 : daily > 10000 ? 2 : daily > 1000 ? 1 : 0;
     switch (oom) {
         case 3: return Math.round(daily / 1000) + "k";
@@ -187,4 +323,7 @@ function daysInYear(year) {
     return ((year % 4 === 0 && year % 100 > 0) || year % 400 == 0) ? 366 : 365;
 }
 
-computeSectionsStats().then(renderSections);
+computeSectionsStats().then(data => {
+    sectionsStats = data;
+    renderSections();
+});
