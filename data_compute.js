@@ -16,8 +16,8 @@ const TRAIN_DIRECTIONS = {
 }
 
 async function computeSectionsStats() {
-    const linesStatsRaw = await fetch('./data/zugzahlen.json').then(response => response.json());
-    const geoData = await fetch('./data/sections_geo.json').then(response => response.json());
+    const linesStatsRaw = await fetch('https://data.sbb.ch/api/explore/v2.1/catalog/datasets/zugzahlen/exports/json/?lang=en&timezone=Europe%2FZurich').then(response => response.json());
+    const geoData = await fetch('https://data.sbb.ch/api/explore/v2.1/catalog/datasets/linie-mit-polygon/exports/json/?lang=en&timezone=Europe%2FZurich').then(response => response.json());
     geoData.forEach(g => {
         g.geo_shape.geometry.coordinates = g.geo_shape.geometry.coordinates.map(coord => coord.reverse());
     });
@@ -128,4 +128,14 @@ function getLengthForSection(section) {
     return section.km_agm_bis - section.km_agm_von;
 }
 
-export { computeSectionsStats, TRAIN_TYPES, TRACK_GAUGES, TRAIN_DIRECTIONS };
+computeSectionsStats().then(data => {
+    const blob = new Blob([JSON.stringify(data, null, 2)], {
+        type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = "computed_data.json";
+    a.click();
+});

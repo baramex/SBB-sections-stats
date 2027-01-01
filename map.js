@@ -1,4 +1,13 @@
-import { computeSectionsStats, TRAIN_DIRECTIONS, TRAIN_TYPES } from './data_compute.js';
+const TRAIN_TYPES = {
+    PASSAGER: 0,
+    FREIGHT: 1,
+}
+
+const TRAIN_DIRECTIONS = {
+    FORWARD: 1,
+    BACKWARD: 0,
+    BOTH: 2,
+}
 
 const map = L.map('map').setView([46.80111, 8.22667], 9);
 L.tileLayer('https://tiles.stadiamaps.com/tiles/stamen_toner_lite/{z}/{x}/{y}.png', {
@@ -160,7 +169,7 @@ function showStats(statsDiv, section) {
         <h2 class="text-lg font-medium">${section.line_name}</h2>
         <p class="mb-3 text-gray-700">${section.from_name} - ${section.to_name}</p>
         <p>Latest data (${latestYear})</p>
-        <dl class="mt-3 mb-5 grid grid-cols-1 divide-gray-200 overflow-hidden rounded-lg bg-white shadow-sm md:grid-cols-2 md:divide-y md:divide-x">
+        <dl class="mt-3 mb-5 grid grid-cols-1 divide-gray-200 overflow-hidden rounded-lg bg-white shadow-sm lg:grid-cols-2 divide-y lg:divide-x">
             <div class="px-4 py-5 sm:p-6">
                 <dt class="text-base font-normal text-gray-900">Daily trains</dt>
                 <dd class="mt-1 flex items-baseline justify-between md:block lg:flex">
@@ -177,11 +186,11 @@ function showStats(statsDiv, section) {
                 </dd>
             </div>
             <div class="px-4 py-5 sm:p-6">
-                <dt class="text-base font-normal text-gray-900">Daily passagers</dt>
+                <dt class="text-base font-normal text-gray-900">Daily ${CURRENT_SELECTIONS.train_type == TRAIN_TYPES.PASSAGER ? "passagers" : "load (tons)"}</dt>
                 <dd class="mt-1 flex items-baseline justify-between md:block lg:flex">
                     <div class="flex items-baseline text-2xl font-semibold text-red-600">
-                    ${formatDailyPassagers(latestData.quantity / daysInYear(latestYear))}
-                    <span class="ml-2 text-sm font-medium text-gray-500">from ${formatDailyPassagers(preLatestData.quantity / daysInYear(preLatestYear))}</span>
+                    ${formatDailyQuantity(latestData.quantity / daysInYear(latestYear))}
+                    <span class="ml-2 text-sm font-medium text-gray-500">from ${formatDailyQuantity(preLatestData.quantity / daysInYear(preLatestYear))}</span>
                     </div>
 
                     <div class="inline-flex items-baseline rounded-full ${evolutions.quantity > 0 ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"} px-2.5 py-0.5 text-sm font-medium md:mt-2 lg:mt-0">
@@ -191,7 +200,7 @@ function showStats(statsDiv, section) {
                     </div>
                 </dd>
             </div>
-            <div class="px-4 py-5 sm:p-6 md:col-span-2">
+            <div class="px-4 py-5 sm:p-6 lg:col-span-2">
                 <dt class="text-base font-normal text-gray-900">Electricity consumption (per train per km)</dt>
                 <dd class="mt-1 flex items-baseline justify-between md:block lg:flex">
                     <div class="flex items-baseline text-2xl font-semibold text-red-600">
@@ -227,7 +236,7 @@ function showStats(statsDiv, section) {
                     yAxisID: 'y',
                 },
                 {
-                    label: "Daily passagers",
+                    label: "Daily " + (CURRENT_SELECTIONS.train_type == TRAIN_TYPES.PASSAGER ? "passagers" : "load (tons)"),
                     data: Object.values(statsPerYear).map(a => Math.round(a.quantity / daysInYear(a.year))),
                     borderColor: "#FF6384",
                     backgroundColor: "#FFB1C1",
@@ -236,6 +245,7 @@ function showStats(statsDiv, section) {
             ]
         },
         options: {
+            animation: false,
             responsive: true,
             interaction: {
                 mode: 'index',
@@ -245,7 +255,7 @@ function showStats(statsDiv, section) {
             plugins: {
                 title: {
                     display: true,
-                    text: 'Train and passagers evolution'
+                    text: 'Train and ' + (CURRENT_SELECTIONS.train_type == TRAIN_TYPES.PASSAGER ? "passagers" : "load") + ' evolution'
                 }
             },
             scales: {
@@ -259,7 +269,7 @@ function showStats(statsDiv, section) {
                     display: true,
                     position: 'right',
                     ticks: {
-                        callback: formatDailyPassagers
+                        callback: formatDailyQuantity
                     },
                     grid: {
                         drawOnChartArea: false,
@@ -283,6 +293,7 @@ function showStats(statsDiv, section) {
             ]
         },
         options: {
+            animation: false,
             responsive: true,
             interaction: {
                 mode: 'index',
@@ -314,7 +325,7 @@ function computeElectricityConsumption(section, stat) {
     return stat.electricity_consumption / section.length / stat.number_of_trains;
 }
 
-function formatDailyPassagers(daily) {
+function formatDailyQuantity(daily) {
     const oom = daily > 100000 ? 3 : daily > 10000 ? 2 : daily > 1000 ? 1 : 0;
     switch (oom) {
         case 3: return Math.round(daily / 1000) + "k";
@@ -328,7 +339,7 @@ function daysInYear(year) {
     return ((year % 4 === 0 && year % 100 > 0) || year % 400 == 0) ? 366 : 365;
 }
 
-computeSectionsStats().then(data => {
+fetch('/data/computed_data.json').then(response => response.json()).then(data => {
     sectionsStats = data;
     renderSections();
 });
