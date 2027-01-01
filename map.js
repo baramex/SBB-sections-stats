@@ -10,9 +10,9 @@ const TRAIN_DIRECTIONS = {
 }
 
 const map = L.map('map').setView([46.80111, 8.22667], 9);
-L.tileLayer('https://tiles.stadiamaps.com/tiles/stamen_toner_lite/{z}/{x}/{y}.png', {
+L.tileLayer('https://api.maptiler.com/maps/dataviz-v4-light/{z}/{x}/{y}.png?key=sbi2qg1wETldche9DSCo', {
     maxZoom: 19,
-    attribution: '© Stadia Maps © Stamen Design © OpenStreetMap'
+    attribution: '© MapTiler © OpenStreetMap contributors'
 }).addTo(map);
 
 const CURRENT_SELECTIONS = {
