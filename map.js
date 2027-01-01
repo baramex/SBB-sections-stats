@@ -9,6 +9,12 @@ const TRAIN_DIRECTIONS = {
     BOTH: 2,
 }
 
+const COLOR_SCALES = {
+    TRAIN_COUNT: 0,
+    QUANTITY: 1,
+    ELECTRICITY_CONSUMPTION: 2,
+}
+
 const map = L.map('map').setView([46.80111, 8.22667], 9);
 L.tileLayer('https://api.maptiler.com/maps/dataviz-v4-light/{z}/{x}/{y}.png?key=sbi2qg1wETldche9DSCo', {
     maxZoom: 19,
@@ -17,7 +23,8 @@ L.tileLayer('https://api.maptiler.com/maps/dataviz-v4-light/{z}/{x}/{y}.png?key=
 
 const CURRENT_SELECTIONS = {
     direction: TRAIN_DIRECTIONS.BOTH,
-    train_type: TRAIN_TYPES.PASSAGER
+    train_type: TRAIN_TYPES.PASSAGER,
+    color_scale: COLOR_SCALES.TRAIN_COUNT
 }
 
 const upArrow = (color = "text-green-500") => `<svg viewBox="0 0 20 20" fill="currentColor" data-slot="icon" aria-hidden="true" class="mr-0.5 -ml-1 size-5 shrink-0 self-center ${color}">
@@ -29,6 +36,7 @@ const downArrow = (color = "text-red-500") => `<svg viewBox="0 0 20 20" fill="cu
 
 const directionCheckboxes = document.querySelectorAll("input[name=section-direction]");
 const trainTypeCheckboxes = document.querySelectorAll("input[name=train-type]");
+const colorScaleCheckboxes = document.querySelectorAll("input[name=color-scale]");
 directionCheckboxes.forEach(c => c.addEventListener('change', function () {
     switch (this.id) {
         case "both": CURRENT_SELECTIONS.direction = TRAIN_DIRECTIONS.BOTH; break;
@@ -44,6 +52,14 @@ trainTypeCheckboxes.forEach(c => c.addEventListener('change', function () {
     }
     renderSections();
 }));
+colorScaleCheckboxes.forEach(c => c.addEventListener('change', function () {
+    switch (this.id) {
+        case "train_count": CURRENT_SELECTIONS.color_scale = COLOR_SCALES.TRAIN_COUNT; break;
+        case "quantity": CURRENT_SELECTIONS.color_scale = COLOR_SCALES.QUANTITY; break;
+        case "elec": CURRENT_SELECTIONS.color_scale = COLOR_SCALES.ELECTRICITY_CONSUMPTION; break;
+    }
+    renderSections();
+}));
 
 let sectionsStats;
 let oldSelection;
@@ -51,21 +67,25 @@ let selectionLatLng;
 function renderSections() {
     const currentSelection = oldSelection;
     map.eachLayer(l => {
-        if (!l._map || l.getPane().classList.contains("leaflet-overlay-pane")) l.remove();
+        if (!l._map || l.getPane().classList.contains("leaflet-overlay-pane")) {
+            l.remove();
+        }
     });
 
     const statsDiv = document.getElementById('stats');
 
-    const nbTrains = Object.values(sectionsStats).map(s => s.stats && getLatestStat(s)?.number_of_trains).filter(a => a).sort((a, b) => a - b);
-    const quantilInf = nbTrains[Math.round(nbTrains.length * 0.1)];
-    const quantilSup = nbTrains[Math.round(nbTrains.length * 0.9)];
+    const scaleId = CURRENT_SELECTIONS.color_scale == COLOR_SCALES.TRAIN_COUNT ? "number_of_trains" : CURRENT_SELECTIONS.color_scale == COLOR_SCALES.QUANTITY ? "quantity" : "electricity_consumption";
+    const scale = Object.values(sectionsStats).map(s => s.stats && (CURRENT_SELECTIONS.color_scale == COLOR_SCALES.ELECTRICITY_CONSUMPTION ? computeElectricityConsumption(s, getLatestStat(s)) : getLatestStat(s)?.[scaleId])).filter(a => a).sort((a, b) => a - b);
+    const quantilInf = scale[Math.round(scale.length * 0.1)];
+    const quantilSup = scale[Math.round(scale.length * 0.9)];
 
     for (const [id, section] of Object.entries(sectionsStats)) {
         if (!section.geo_points) continue;
 
         const stat = getLatestStat(section);
 
-        const weight = stat ? Math.max(Math.min((stat.number_of_trains - quantilInf) / (quantilSup - quantilInf), 1), 0) : 0;
+        const weight = stat ? Math.max(Math.min(((CURRENT_SELECTIONS.color_scale == COLOR_SCALES.ELECTRICITY_CONSUMPTION ? computeElectricityConsumption(section, stat) : stat[scaleId]) - quantilInf) / (quantilSup - quantilInf), 1), 0) : 0;
+
         const style = { weight: weight * 3 + 1.5, color: colorGradient(weight) };
         const ln = L.polyline(CURRENT_SELECTIONS.direction == TRAIN_DIRECTIONS.BACKWARD ? section.geo_points.toReversed() : section.geo_points, style);
 
@@ -322,6 +342,7 @@ function hideStats(statsDiv) {
 }
 
 function computeElectricityConsumption(section, stat) {
+    if (!stat) return null;
     return stat.electricity_consumption / section.length / stat.number_of_trains;
 }
 
