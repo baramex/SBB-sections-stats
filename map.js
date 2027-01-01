@@ -77,9 +77,13 @@ function renderSections() {
         ln.bindTooltip(`${section.line_name}: ${section.from_name} - ${section.to_name}`, { sticky: true });
         ln.on("mouseover", function (e) {
             ln.setStyle({ color: 'orange', weight: 6 });
+            ln.redraw();
         });
         ln.on("mouseout", function (e) {
-            if (!ln.isPopupOpen()) ln.setStyle(style);
+            if (!ln.isPopupOpen()) {
+                ln.setStyle(style);
+                ln.redraw();
+            }
         });
 
         ln.on("popupopen", function (e) {
@@ -90,12 +94,14 @@ function renderSections() {
         ln.on("popupclose", function (e) {
             hideStats(statsDiv);
             ln.setStyle(style);
+            ln.redraw();
             oldSelection = null;
         });
 
         if (id == currentSelection) {
             ln.openPopup(selectionLatLng);
             ln.setStyle({ color: 'orange', weight: 6 });
+            ln.redraw();
         }
     }
 }
@@ -135,7 +141,6 @@ function getLatestStat(section) {
 }
 
 function showStats(statsDiv, section) {
-    // TODO: freight: change quantity name
     const statsPerYear = getCurrentStat(section);
 
     if (Object.keys(statsPerYear).length < 2) return statsDiv.innerHTML = `<p class="text-gray-700 p-4">Not enough data.</p>`;

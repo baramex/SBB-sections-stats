@@ -16,30 +16,33 @@ const TRAIN_DIRECTIONS = {
 }
 
 async function computeSectionsStats() {
-    const linesStatsRaw = await fetch('./data/sections_stats.json').then(response => response.json());
+    const linesStatsRaw = await fetch('./data/zugzahlen.json').then(response => response.json());
     const geoData = await fetch('./data/sections_geo.json').then(response => response.json());
     geoData.forEach(g => {
         g.geo_shape.geometry.coordinates = g.geo_shape.geometry.coordinates.map(coord => coord.reverse());
     });
 
     const sectionsStats = {};
-
-    for (const line of linesStatsRaw.records) {
-        const pid = line[1];
+    for (const line of linesStatsRaw) {
+        const pid = line.pid_abschnitt;
         if (!sectionsStats[pid]) {
-            const geo = getGeoForSection(line[6], line[8], geoData, parseFloat(line[15]) / parseInt(line[13]));
+            let geo = getGeoForSection(line.bp_von_abschnitt, line.bp_bis_abschnitt, geoData, parseFloat(line.trassenkilometer) / parseInt(line.anzahl_zuege));
             if (!geo) {
-                console.warn(`No geo data found for section ${line[6]} - ${line[8]}`);
-                sectionsStats[pid] = {};
-                continue;
+                if (!line.verbindung) {
+                    console.warn(`No geo data found for section ${line.bp_von_abschnitt} - ${line.bp_bis_abschnitt}`);
+                    continue;
+                }
+                geo = {
+                    geo_shape: { geometry: { coordinates: line.verbindung.geometry.coordinates.map(coord => coord.reverse()) } },
+                }
             }
 
             sectionsStats[pid] = {
-                line_name: line[4],
-                line_number: geo.linienr,
-                from_name: line[7],
-                to_name: line[9],
-                length: parseFloat(line[15]) / parseInt(line[13]),
+                line_name: line.strecke_bezeichnung,
+                line_number: geo.strecke_nummer,
+                from_name: line.bp_von_abschnitt_bezeichnung,
+                to_name: line.bp_bis_abschnitt_bezeichnung,
+                length: parseFloat(line.trassenkilometer) / parseInt(line.anzahl_zuege),
                 geo_points: geo.geo_shape.geometry.coordinates,
                 km_from: geo.km_agm_von,
                 km_to: geo.km_agm_bis,
@@ -48,24 +51,24 @@ async function computeSectionsStats() {
             };
         }
         else if (!sectionsStats[pid].stats) {
-            continue; // no geo data found for this section, skip stats
+            continue;
         }
 
-        const train_type = line[11] == "Personenverkehr" ? TRAIN_TYPES.PASSAGER : TRAIN_TYPES.FREIGHT;
-        const forward = line[10] == "False" ? false : true;
-        const year = parseInt(line[12]);
+        const train_type = line.geschaeftscode == "Personenverkehr" ? TRAIN_TYPES.PASSAGER : TRAIN_TYPES.FREIGHT;
+        const forward = line.in_richtung == "False" ? false : true;
+        const year = parseInt(line.jahr);
         const stat = sectionsStats[pid].stats.find(s => s.train_type == train_type && s.forward == forward && s.year == year);
         if (stat) {
-            stat.number_of_trains += parseInt(line[13]);
-            stat.quantity += parseFloat(line[14]);
-            stat.electricity_consumption += parseFloat(line[16]);
+            stat.number_of_trains += parseInt(line.anzahl_zuege);
+            stat.quantity += parseFloat(line.gesamtbelastung_bruttotonnen);
+            stat.electricity_consumption += parseFloat(line.stromverbrauch_auf_abschnitt);
         } else {
             sectionsStats[pid].stats.push({
                 train_type,
                 forward,
-                number_of_trains: parseInt(line[13]),
-                quantity: parseFloat(line[14]),
-                electricity_consumption: parseFloat(line[16]),
+                number_of_trains: parseInt(line.anzahl_zuege),
+                quantity: parseFloat(line.gesamtbelastung_bruttotonnen),
+                electricity_consumption: parseFloat(line.stromverbrauch_auf_abschnitt),
                 year
             });
         }
