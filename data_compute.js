@@ -89,7 +89,10 @@ function getGeoForSection(bp1, bp2, geoData, length, inverted = false) {
     if (!inverted && !geo) {
         geo = getGeoForSection(bp2, bp1, geoData, length, true);
     }
-    if (geo) return geo;
+    if (geo) {
+        if (inverted) geo.geo_shape.geometry.coordinates = geo.geo_shape.geometry.coordinates.reverse();
+        return geo;
+    }
 
     function step(stage_start, end, stage, depth = 0) {
         const st = geoData.filter(g => (g.bp_anfang == stage_start || (g.bp_ende == stage_start && g.bp_anfang == end)) && getLengthForSection(g) + getLengthForSection(stage) <= secure_length);
@@ -106,7 +109,9 @@ function getGeoForSection(bp1, bp2, geoData, length, inverted = false) {
         return null;
     }
 
-    return step(bp1, bp2, null);
+    const result = step(bp1, bp2, null);
+    if (inverted && result) result.geo_shape.geometry.coordinates = result.geo_shape.geometry.coordinates.reverse();
+    return result;
 }
 
 function concatSections(section1, section2) {
